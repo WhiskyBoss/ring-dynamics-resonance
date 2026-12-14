@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行星環動力學與共振 Ring Dynamics &amp; Resonances</title>
+<style>
+:root{--bg:#0b1020;--panel:#151c33;--panel2:#1b2442;--ink:#eef1ff;--mut:#a7b0d4;--acc:#ffb454;--acc2:#6fd3ff;--line:#2b3763}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:radial-gradient(1000px 600px at 80% -10%,#24306b,var(--bg));color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}
+h1{font-size:clamp(1.5rem,4.5vw,2.4rem);margin:.2em 0}.sub{color:var(--mut)}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1.5fr 1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+canvas{width:100%;height:auto;display:block;background:#070b18;border-radius:12px}
+label{display:block;margin:12px 0 4px;color:var(--mut);font-size:.92rem}
+input[type=range]{width:100%;accent-color:var(--acc)} .val{color:var(--acc);font-variant-numeric:tabular-nums}
+button{background:#27335f;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer;font-size:.95rem}
+button:hover,button.on{background:var(--acc);color:#221503;border-color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat div{background:#0e1530;border:1px solid var(--line);border-radius:10px;padding:10px}.stat b{display:block;font-size:1.15rem;color:var(--acc2)}
+.note{color:var(--mut);font-size:.9rem}footer{color:var(--mut);font-size:.85rem;border-top:1px solid var(--line)}
+code{color:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>🪐 行星環動力學與共振</h1>
+<p class="sub">Ring Dynamics &amp; Resonances — 牧羊衛星（shepherd moons）如何以 Lindblad 共振力矩雕刻環縫，並與黏滯擴散力矩達成平衡。<span class="note">（教學模型／近似）</span></p>
+<div>
+<button data-preset="mimas">土星 B 環 × 土衛一 Mimas</button>
+<button data-preset="shepherd">天王星 ε 環牧羊衛星</button>
+<button data-preset="heavy">大質量衛星清縫</button>
+</div>
+</header>
+<main class="grid">
+<section class="card">
+<canvas id="cv" width="640" height="640" aria-label="行星環俯視圖"></canvas>
+<div>
+<button id="play">▶ 播放</button><button id="step">單步</button><button id="reset">重置粒子</button>
+</div>
+<p class="note">俯視圖（示意）：粒子以克卜勒角速度 Ω(r)=√(GM/r³) 繞行；橘色虛線圈為共振半徑，青色點為衛星。粒子在共振附近受力矩排斥而形成縫，黏滯則使環擴散回填——兩者平衡決定縫寬與深度。</p>
+<div class="stat">
+<div>縫深度 Σ<sub>縫</sub>/Σ₀<b id="sDepth">—</b></div>
+<div>力矩比 |T<sub>L</sub>|/T<sub>ν</sub>（2:1）<b id="sTorque">—</b></div>
+<div>2:1 共振半徑<b id="sRes">—</b></div>
+<div>模擬時間（衛星週期）<b id="sTime">0</b></div>
+</div>
+</section>
+<section class="card">
+<h2>控制</h2>
+<label>衛星軌道半徑 a（行星半徑 R<sub>p</sub>）<span class="val" id="vA"></span></label>
+<input type="range" id="aMoon" min="1.8" max="4.5" step="0.01" value="3.08">
+<label>衛星質量比 q = m/M（log₁₀）<span class="val" id="vQ"></span></label>
+<input type="range" id="logQ" min="-7" max="-3" step="0.05" value="-5.7">
+<label>環黏滯 ν（相對值，log₁₀）<span class="val" id="vNu"></span></label>
+<input type="range" id="logNu" min="-6" max="-3" step="0.05" value="-4.5">
+<label>面密度 Σ₀（相對值）<span class="val" id="vSig"></span></label>
+<input type="range" id="sigma" min="0.2" max="3" step="0.05" value="1">
+<label>粒子數（上限 1200）<span class="val" id="vN"></span></label>
+<input type="range" id="nPart" min="100" max="1200" step="50" value="800">
+<h2>Lindblad 共振位置</h2>
+<table><thead><tr><th>共振 p:q</th><th>r / a<sub>衛星</sub></th><th>r (R<sub>p</sub>)</th><th>Ω/Ω<sub>衛星</sub></th></tr></thead><tbody id="resTable"></tbody></table>
+<p class="note">內共振 p:q 表示粒子每繞 p 圈、衛星繞 q 圈（p&gt;q），由克卜勒第三定律 r/a=(q/p)<sup>2/3</sup>；例如 2:1 在 2<sup>−2/3</sup>≈0.630 a 處——正是土星 B 環外緣／卡西尼縫內緣的位置。外共振 p&lt;q 位於衛星軌道之外。</p>
+<h2>力矩平衡（教學模型）</h2>
+<p class="note">黏滯力矩 T<sub>ν</sub>=3πνΣr²Ω 把角動量向外輸送、使環擴散；Lindblad 力矩（近似標度 T<sub>L</sub>∝Σ(qGM/r)²·…，即 ∝ q²）把共振附近物質推離。縫深度採用 Kanagawa 型標度 Σ<sub>縫</sub>/Σ₀=1/(1+0.04K)，K=q²(h/r)<sup>−5</sup>α<sup>−1</sup>（此處以 ν 換算 α，屬近似）。|T<sub>L</sub>|/T<sub>ν</sub>≫1 時縫被清開，≪1 時黏滯回填。</p>
+</section>
+</main>
+<footer>免責聲明：本頁為非營利教育用途之互動教學模型，所有力矩、縫深度與粒子運動皆為近似／示意，不代表真實行星環的精確演化；參數為相對標度。No external resources are loaded.</footer>
+<script>
+"use strict";
+/* ===== Core physics (normalized units: GM=1, lengths in planetary radii) ===== */
+var GM = 1, MAX_PARTICLES = 1200;
+function keplerOmega(r, gm){ return Math.sqrt((gm==null?GM:gm) / (r*r*r)); }
+function orbitalPeriod(r, gm){ return 2*Math.PI / keplerOmega(r, gm); }
+/* p:q resonance: particle completes p orbits while moon completes q.
+   n_particle/n_moon = p/q  =>  r/a = (q/p)^(2/3)  (Kepler's third law). */
+function resonanceRadius(aMoon, p, q){ return aMoon * Math.pow(q/p, 2/3); }
+function resonanceRatio(p, q){ return Math.pow(q/p, 2/3); }
+var RESONANCES = [[3,1],[2,1],[3,2],[4,3],[5,4],[1,2],[2,3]];
+function resonanceList(aMoon){
+  return RESONANCES.map(function(pq){
+    var r = resonanceRadius(aMoon, pq[0], pq[1]);
+    return {p:pq[0], q:pq[1], label:pq[0]+":"+pq[1], r:r, ratio:r/aMoon,
+            omegaRatio: keplerOmega(r)/keplerOmega(aMoon), inner: pq[0]>pq[1]};
+  });
+}
+/* Viscous torque (angular-momentum flux) T_nu = 3*pi*nu*Sigma*r^2*Omega */
+function viscousTorque(nu, sigma, r){ return 3*Math.PI*nu*sigma*r*r*keplerOmega(r); }
+/* Lindblad torque teaching scaling: T_L ~ C * Sigma * (q*GM)^2 / (r^3 * |...|)
+   Simplified normalized form T_L = C_L * sigma * q^2 * r^2 * Omega^2 * mFactor,
+   with C_L chosen so Saturn/Mimas-like defaults give ratio of order unity.
+   Sign: negative (removes angular momentum) for inner resonances. */
+var C_L = 2.5e7;
+function lindbladTorque(q, sigma, r, p, qq){
+  var om = keplerOmega(r);
+  var m = Math.max(1, Math.abs(p-qq) + Math.min(p,qq)); // azimuthal wavenumber proxy
+  var mag = C_L * sigma * q*q * r*r * om*om / m;
+  return (p>qq ? -mag : mag);
+}
+function torqueRatio(params, p, qq){
+  var r = resonanceRadius(params.aMoon, p, qq);
+  return Math.abs(lindbladTorque(params.q, params.sigma, r, p, qq)) /
+         viscousTorque(params.nu, params.sigma, r);
+}
+/* Kanagawa et al. gap-depth scaling: Sigma_gap/Sigma0 = 1/(1+0.04 K),
+   K = q^2 (h/r)^-5 alpha^-1 ; alpha estimated from nu = alpha (h/r)^2 r^2 Omega. */
+function gapDepth(q, nu, r, hOverR){
+  hOverR = hOverR || 0.01;
+  var alpha = nu / (hOverR*hOverR * r*r * keplerOmega(r));
+  var K = q*q * Math.pow(hOverR, -5) / Math.max(alpha, 1e-12);
+  return {depth: 1/(1+0.04*K), K:K, alpha:alpha};
+}
+/* Radial drift of a ring particle: viscous spreading + resonance repulsion
+   (Gaussian around each resonance, pushing away) + shepherd confinement. */
+function radialDrift(r, params){
+  var drift = 1.5 * params.nu / Math.max(r, 0.1); // viscous spreading outward (inner edge feeds in separately via diffusion term below)
+  drift -= 0.35 * params.nu / Math.max(r,0.1);    // net slow spreading
+  var list = resonanceList(params.aMoon);
+  for (var i=0;i<list.length;i++){
+    var res = list[i];
+    var amp = 0.004 * Math.sqrt(Math.max(torqueRatio(params, res.p, res.q),0)) ;
+    amp = Math.min(amp, 0.02);
+    var w = 0.035 * res.r;
+    var d = r - res.r;
+    drift += amp * Math.sign(d) * Math.exp(-(d*d)/(w*w)) * (res.inner?1:1);
+  }
+  /* shepherd moons just inside/outside the main ring band confine the edges */
+  var rIn = params.ringIn, rOut = params.ringOut;
+  if (r < rIn) drift += 0.01*(rIn-r);
+  if (r > rOut) drift -= 0.01*(r-rOut);
+  return drift;
+}
+/* Seeded RNG (mulberry32) for reproducibility */
+function makeRng(seed){ var s = seed>>>0; return function(){ s=(s+0x6D2B79F5)>>>0; var t=s; t=Math.imul(t^(t>>>15), t|1); t^=t+Math.imul(t^(t>>>7), t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
+
+var state = {
+  params:{aMoon:3.08, q:Math.pow(10,-5.7), nu:Math.pow(10,-4.5), sigma:1, ringIn:1.25, ringOut:2.35},
+  particles:[], time:0, playing:false, moonAngle:0
+};
+function initParticles(n, seed){
+  n = Math.min(Math.max(1, Math.floor(n)), MAX_PARTICLES);
+  var rng = makeRng(seed==null?42:seed), arr=[];
+  for (var i=0;i<n;i++){
+    var r = state.params.ringIn + rng()*(state.params.ringOut-state.params.ringIn);
+    arr.push({r:r, theta:rng()*2*Math.PI});
+  }
+  state.particles = arr; state.time = 0; state.moonAngle = 0;
+  return arr;
+}
+function step(dt){
+  dt = dt==null?0.02:dt;
+  var p = state.params;
+  for (var i=0;i<state.particles.length;i++){
+    var pt = state.particles[i];
+    pt.theta = (pt.theta + keplerOmega(pt.r)*dt) % (2*Math.PI);
+    pt.r += radialDrift(pt.r, p)*dt;
+    if (pt.r < 1.05) pt.r = 1.05;
+    if (pt.r > 4.8) pt.r = 4.8;
+  }
+  state.moonAngle = (state.moonAngle + keplerOmega(p.aMoon)*dt) % (2*Math.PI);
+  state.time += dt;
+  return state;
+}
+function densityNear(r0, halfWidth){
+  var c=0; for (var i=0;i<state.particles.length;i++) if (Math.abs(state.particles[i].r-r0)<halfWidth) c++;
+  return c;
+}
+
+/* ===== UI ===== */
+function $(id){ return document.getElementById(id); }
+var cv = $("cv"), ctx = null;
+try { ctx = cv && cv.getContext ? cv.getContext("2d") : null; } catch(e){ ctx = null; }
+function fmt(x,d){ return Number(x).toFixed(d==null?3:d); }
+function syncFromUI(){
+  state.params.aMoon = parseFloat($("aMoon").value);
+  state.params.q = Math.pow(10, parseFloat($("logQ").value));
+  state.params.nu = Math.pow(10, parseFloat($("logNu").value));
+  state.params.sigma = parseFloat($("sigma").value);
+  $("vA").textContent = " = "+fmt(state.params.aMoon,2)+" R_p";
+  $("vQ").textContent = " = "+state.params.q.toExponential(2);
+  $("vNu").textContent = " = "+state.params.nu.toExponential(2);
+  $("vSig").textContent = " = "+fmt(state.params.sigma,2);
+  $("vN").textContent = " = "+$("nPart").value;
+  var rows = resonanceList(state.params.aMoon).map(function(r){
+    return "<tr><td>"+r.label+(r.inner?"（內）":"（外）")+"</td><td>"+fmt(r.ratio,4)+"</td><td>"+fmt(r.r,3)+"</td><td>"+fmt(r.omegaRatio,3)+"</td></tr>";
+  }).join("");
+  $("resTable").innerHTML = rows;
+  var r21 = resonanceRadius(state.params.aMoon,2,1);
+  $("sRes").textContent = fmt(r21,3)+" R_p（"+fmt(resonanceRatio(2,1),4)+" a）";
+  $("sTorque").textContent = fmt(torqueRatio(state.params,2,1),2);
+  $("sDepth").textContent = fmt(gapDepth(state.params.q, state.params.nu, r21).depth,3);
+  draw();
+}
+function draw(){
+  $("sTime").textContent = fmt(state.time/orbitalPeriod(state.params.aMoon),2);
+  if (!ctx) return;
+  var W=cv.width,H=cv.height,cx=W/2,cy=H/2,scale=W/2/4.9;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#f5c97b"; ctx.beginPath(); ctx.arc(cx,cy,scale,0,7); ctx.fill();
+  ctx.strokeStyle="rgba(245,201,123,.5)"; ctx.beginPath(); ctx.arc(cx,cy,scale*1.12,0,7); ctx.stroke();
+  resonanceList(state.params.aMoon).forEach(function(r){
+    if (r.r>4.8) return;
+    ctx.strokeStyle = r.label==="2:1" ? "rgba(255,180,84,.95)" : "rgba(255,180,84,.35)";
+    ctx.setLineDash([5,5]); ctx.beginPath(); ctx.arc(cx,cy,r.r*scale,0,7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle="#ffb454"; ctx.font="13px sans-serif"; ctx.fillText(r.label, cx+r.r*scale*0.72, cy-r.r*scale*0.72);
+  });
+  ctx.fillStyle="rgba(220,228,255,.85)";
+  state.particles.forEach(function(pt){
+    ctx.fillRect(cx+pt.r*scale*Math.cos(pt.theta)-1, cy+pt.r*scale*Math.sin(pt.theta)-1, 2, 2);
+  });
+  var mx=cx+state.params.aMoon*scale*Math.cos(state.moonAngle), my=cy+state.params.aMoon*scale*Math.sin(state.moonAngle);
+  ctx.strokeStyle="rgba(111,211,255,.35)"; ctx.beginPath(); ctx.arc(cx,cy,state.params.aMoon*scale,0,7); ctx.stroke();
+  ctx.fillStyle="#6fd3ff"; ctx.beginPath(); ctx.arc(mx,my,7,0,7); ctx.fill();
+  ctx.fillStyle="#cfe9ff"; ctx.font="13px sans-serif"; ctx.fillText("衛星", mx+10, my);
+}
+var PRESETS = {
+  mimas:{aMoon:3.08, logQ:-5.7, logNu:-4.5, sigma:1},
+  shepherd:{aMoon:2.55, logQ:-6.3, logNu:-5.2, sigma:0.7},
+  heavy:{aMoon:3.4, logQ:-4.0, logNu:-4.8, sigma:1.4}
+};
+function applyPreset(name){
+  var p=PRESETS[name]; if(!p) return;
+  $("aMoon").value=p.aMoon; $("logQ").value=p.logQ; $("logNu").value=p.logNu; $("sigma").value=p.sigma;
+  initParticles(parseInt($("nPart").value,10)); syncFromUI();
+}
+["aMoon","logQ","logNu","sigma","nPart"].forEach(function(id){
+  $(id).addEventListener("input", function(){
+    if (id==="nPart") initParticles(parseInt($("nPart").value,10));
+    syncFromUI();
+  });
+});
+Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"), function(b){
+  b.addEventListener("click", function(){ applyPreset(b.getAttribute("data-preset")); });
+});
+$("step").addEventListener("click", function(){ for(var i=0;i<10;i++) step(0.02); draw(); });
+$("reset").addEventListener("click", function(){ initParticles(parseInt($("nPart").value,10)); syncFromUI(); });
+$("play").addEventListener("click", function(){
+  state.playing=!state.playing; this.textContent = state.playing?"⏸ 暫停":"▶ 播放"; this.classList.toggle("on",state.playing);
+});
+function loop(){
+  if (state.playing){ for(var i=0;i<3;i++) step(0.02); draw(); }
+  if (typeof requestAnimationFrame==="function") requestAnimationFrame(loop);
+}
+initParticles(800); syncFromUI(); loop();
+
+window.__app = {keplerOmega:keplerOmega, orbitalPeriod:orbitalPeriod, resonanceRadius:resonanceRadius,
+  resonanceRatio:resonanceRatio, resonanceList:resonanceList, viscousTorque:viscousTorque,
+  lindbladTorque:lindbladTorque, torqueRatio:torqueRatio, gapDepth:gapDepth, radialDrift:radialDrift,
+  initParticles:initParticles, step:step, densityNear:densityNear, makeRng:makeRng,
+  state:state, MAX_PARTICLES:MAX_PARTICLES, applyPreset:applyPreset};
+</script>
+</body>
+</html>
